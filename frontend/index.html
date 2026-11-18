@@ -1,137 +1,496 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>A Fake Artist Goes to WashU</title>
-  <style>
-    body {
-      margin: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      padding: 8px;
-      background: #1e1e24;
-      font-family: system-ui, sans-serif;
-      color: #ddd;
-    }
-    #board {
-      width: 100%;
-      max-width: 900px;
-      aspect-ratio: 4 / 3;
-      background: #fff;
-      border-radius: 8px;
-      touch-action: none;   /* stops the page scrolling while you draw */
-    }
-    #bar { display: flex; gap: 12px; align-items: center; }
-    button { padding: 8px 16px; font-size: 1rem; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+
+    <title>A Fake Artist Goes to WashU</title>
+
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            padding: 8px;
+            background: #1e1e24;
+            font-family: system-ui, sans-serif;
+            color: #ddd;
+        }
+
+        #boardContainer {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            aspect-ratio: 4 / 3;
+            background: #fff;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .drawingCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #inputCanvas {
+            touch-action: none;
+            pointer-events: auto;
+            z-index: 1000;
+        }
+
+        #bar {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        button {
+            padding: 8px 16px;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+
+        #colors {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .colorButton {
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            border: 3px solid transparent;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .colorButton.selected {
+            border-color: white;
+            box-shadow: 0 0 0 2px black;
+        }
+    </style>
 </head>
+
 <body>
-  <canvas id="board" width="1200" height="900"></canvas>
-  <div id="bar">
-    <button id="clear">Clear</button>
-    <span id="status">connecting…</span>
-  </div>
 
-  <script>
-    const canvas = document.getElementById("board");
-    const ctx = canvas.getContext("2d");
-    const statusEl = document.getElementById("status");
+    <!-- Drawing board -->
+    <div id="boardContainer">
+        <!-- The shared input canvas is always on top -->
+        <canvas
+            id="inputCanvas"
+            class="drawingCanvas"
+            width="1200"
+            height="900">
+        </canvas>
+    </div>
 
-    // Who am I? A random id and color, fresh on every page load.
-    const playerId = Math.random().toString(36).slice(2, 8);
-    const color = `hsl(${Math.floor(Math.random() * 360)}, 80%, 45%)`;
+    <!-- Controls -->
+    <div id="bar">
 
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 6;
+        <div id="colors">
+            <span>Color:</span>
 
-    // ---------- WebSocket ----------
-    let ws;
-    function connect() {
-      const scheme = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${scheme}://${location.host}/ws`);
-      ws.onopen = () => (statusEl.textContent = "connected");
-      ws.onclose = () => {
-        statusEl.textContent = "disconnected, retrying…";
-        setTimeout(connect, 1000);
-      };
-      ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
-    }
-    connect();
+            <button class="colorButton selected"
+                data-color="#e74c3c"
+                style="background: #e74c3c;">
+            </button>
 
-    function send(msg) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(msg));
-      }
-    }
+            <button class="colorButton"
+                data-color="#3498db"
+                style="background: #3498db;">
+            </button>
 
-    // ---------- Drawing (only happens when a message comes BACK from the server) ----------
-    const lastPoint = {};  // last point per player, so each player's lines connect
+            <button class="colorButton"
+                data-color="#2ecc71"
+                style="background: #2ecc71;">
+            </button>
 
-    function handleMessage(msg) {
-      if (msg.type === "clear") {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        return;
-      }
-      if (msg.type !== "stroke") return;
+            <button class="colorButton"
+                data-color="#f1c40f"
+                style="background: #f1c40f;">
+            </button>
 
-      const x = msg.x * canvas.width;   // convert 0–1 back to canvas pixels
-      const y = msg.y * canvas.height;
-      ctx.strokeStyle = msg.color;
+            <button class="colorButton"
+                data-color="#9b59b6"
+                style="background: #9b59b6;">
+            </button>
 
-      if (msg.phase === "start") {
-        lastPoint[msg.player] = { x, y };
-        ctx.beginPath();                // draw a dot so a tap leaves a mark
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + 0.01, y);
-        ctx.stroke();
-      } else if (msg.phase === "move" && lastPoint[msg.player]) {
-        const p = lastPoint[msg.player];
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-        lastPoint[msg.player] = { x, y };
-      } else if (msg.phase === "end") {
-        delete lastPoint[msg.player];
-      }
-    }
+            <button class="colorButton"
+                data-color="#e67e22"
+                style="background: #e67e22;">
+            </button>
 
-    // ---------- Input (pointer events work for mouse, touch, and pen) ----------
-    let drawing = false;
+            <button class="colorButton"
+                data-color="#000000"
+                style="background: #000000;">
+            </button>
+        </div>
 
-    function normalized(e) {
-      const r = canvas.getBoundingClientRect();
-      return {
-        x: (e.clientX - r.left) / r.width,    // 0–1, independent of screen size
-        y: (e.clientY - r.top) / r.height,
-      };
-    }
+        <button id="clear">Clear My Drawing</button>
 
-    function sendStroke(phase, e) {
-      send({ type: "stroke", player: playerId, color, phase, ...normalized(e) });
-    }
+        <span id="status">connecting…</span>
 
-    canvas.addEventListener("pointerdown", (e) => {
-      drawing = true;
-      canvas.setPointerCapture(e.pointerId);
-      sendStroke("start", e);
-    });
-    canvas.addEventListener("pointermove", (e) => {
-      if (drawing) sendStroke("move", e);
-    });
-    const stop = (e) => {
-      if (!drawing) return;
-      drawing = false;
-      sendStroke("end", e);
-    };
-    canvas.addEventListener("pointerup", stop);
-    canvas.addEventListener("pointercancel", stop);
+    </div>
 
-    document.getElementById("clear").addEventListener("click", () => send({ type: "clear" }));
-  </script>
+
+    <script>
+
+        // ------------------------------------------------------------
+        // Player information
+        // ------------------------------------------------------------
+
+        const playerId = Math.random().toString(36).slice(2, 8);
+
+        let color = "#e74c3c";
+
+
+        // ------------------------------------------------------------
+        // Canvas setup
+        // ------------------------------------------------------------
+
+        const boardContainer =
+            document.getElementById("boardContainer");
+
+        const inputCanvas =
+            document.getElementById("inputCanvas");
+
+        const inputCtx = inputCanvas.getContext("2d");
+
+        // Each player gets their own drawing canvas
+        const canvases = {};
+        const contexts = {};
+
+        // Create our own player canvas
+        function createPlayerCanvas(player) {
+
+            if (canvases[player]) {
+                return;
+            }
+
+            const canvas = document.createElement("canvas");
+
+            canvas.className = "drawingCanvas";
+
+            canvas.width = 1200;
+            canvas.height = 900;
+
+            // Drawing canvases cannot intercept input
+            canvas.style.pointerEvents = "none";
+
+            // Insert underneath the shared input canvas
+            boardContainer.insertBefore(canvas, inputCanvas);
+
+            canvases[player] = canvas;
+
+            contexts[player] = canvas.getContext("2d");
+
+            contexts[player].lineCap = "round";
+            contexts[player].lineJoin = "round";
+            contexts[player].lineWidth = 6;
+        }
+
+        // Create our own canvas immediately
+        createPlayerCanvas(playerId);
+
+
+        // ------------------------------------------------------------
+        // WebSocket
+        // ------------------------------------------------------------
+
+        const statusEl =
+            document.getElementById("status");
+
+        let ws;
+
+        function connect() {
+
+            const scheme =
+                location.protocol === "https:" ? "wss" : "ws";
+
+            ws = new WebSocket(
+                `${scheme}://${location.host}/ws`
+            );
+
+            ws.onopen = () => {
+                statusEl.textContent = "connected";
+            };
+
+            ws.onclose = () => {
+
+                statusEl.textContent =
+                    "disconnected, retrying…";
+
+                setTimeout(connect, 1000);
+            };
+
+            ws.onerror = () => {
+                statusEl.textContent = "connection error";
+            };
+
+            ws.onmessage = (e) => {
+
+                try {
+                    handleMessage(JSON.parse(e.data));
+                }
+                catch (error) {
+                    console.error("Invalid server message:", error);
+                }
+
+            };
+        }
+
+        connect();
+
+
+        function send(msg) {
+
+            if (
+                ws &&
+                ws.readyState === WebSocket.OPEN
+            ) {
+                ws.send(JSON.stringify(msg));
+            }
+
+        }
+
+
+        // ------------------------------------------------------------
+        // Drawing incoming messages
+        // ------------------------------------------------------------
+
+        const lastPoint = {};
+
+        function handleMessage(msg) {
+
+            // Clear one player's drawing
+            if (msg.type === "clear") {
+
+                const player = msg.player;
+
+                if (canvases[player]) {
+
+                    const ctx = contexts[player];
+
+                    ctx.clearRect(
+                        0,
+                        0,
+                        canvases[player].width,
+                        canvases[player].height
+                    );
+
+                }
+
+                delete lastPoint[player];
+
+                return;
+            }
+
+
+            // Ignore messages that aren't strokes
+            if (msg.type !== "stroke") {
+                return;
+            }
+
+
+            // Ensure the player has a canvas
+            createPlayerCanvas(msg.player);
+
+            const canvas = canvases[msg.player];
+
+            const ctx = contexts[msg.player];
+
+            const x = msg.x * canvas.width;
+            const y = msg.y * canvas.height;
+
+            ctx.strokeStyle = msg.color;
+
+
+            // Start of a stroke
+            if (msg.phase === "start") {
+
+                lastPoint[msg.player] = { x, y };
+
+                // Draw a small dot for taps
+                ctx.beginPath();
+
+                ctx.moveTo(x, y);
+
+                ctx.lineTo(x + 0.01, y);
+
+                ctx.stroke();
+            }
+
+
+            // Moving
+            else if (
+                msg.phase === "move" &&
+                lastPoint[msg.player]
+            ) {
+
+                const p = lastPoint[msg.player];
+
+                ctx.beginPath();
+
+                ctx.moveTo(p.x, p.y);
+
+                ctx.lineTo(x, y);
+
+                ctx.stroke();
+
+                lastPoint[msg.player] = { x, y };
+            }
+
+
+            // End of stroke
+            else if (msg.phase === "end") {
+
+                delete lastPoint[msg.player];
+
+            }
+        }
+
+
+        // ------------------------------------------------------------
+        // Drawing input
+        // ------------------------------------------------------------
+
+        let drawing = false;
+
+        function normalized(e) {
+
+            const r =
+                inputCanvas.getBoundingClientRect();
+
+            return {
+
+                x: (e.clientX - r.left) / r.width,
+
+                y: (e.clientY - r.top) / r.height
+
+            };
+        }
+
+
+        function sendStroke(phase, e) {
+
+            send({
+
+                type: "stroke",
+
+                player: playerId,
+
+                color: color,
+
+                phase: phase,
+
+                ...normalized(e)
+
+            });
+        }
+
+
+        // Pointer down
+        inputCanvas.addEventListener(
+            "pointerdown",
+            (e) => {
+
+                drawing = true;
+
+                inputCanvas.setPointerCapture(e.pointerId);
+
+                sendStroke("start", e);
+
+            }
+        );
+
+
+        // Pointer move
+        inputCanvas.addEventListener(
+            "pointermove",
+            (e) => {
+
+                if (drawing) {
+                    sendStroke("move", e);
+                }
+
+            }
+        );
+
+
+        // Pointer up / cancel
+        const stop = (e) => {
+
+            if (!drawing) {
+                return;
+            }
+
+            drawing = false;
+
+            sendStroke("end", e);
+
+        };
+
+
+        inputCanvas.addEventListener("pointerup", stop);
+
+        inputCanvas.addEventListener("pointercancel", stop);
+
+
+        // ------------------------------------------------------------
+        // Color selection
+        // ------------------------------------------------------------
+
+        const colorButtons =
+            document.querySelectorAll(".colorButton");
+
+        colorButtons.forEach((button) => {
+
+            button.addEventListener("click", () => {
+
+                // Update selected color
+                color = button.dataset.color;
+
+                // Remove previous selection
+                colorButtons.forEach((b) => {
+                    b.classList.remove("selected");
+                });
+
+                // Highlight selected button
+                button.classList.add("selected");
+
+            });
+
+        });
+
+
+        // ------------------------------------------------------------
+        // Clear ONLY my drawing
+        // ------------------------------------------------------------
+
+        document
+            .getElementById("clear")
+            .addEventListener("click", () => {
+
+                send({
+
+                    type: "clear",
+
+                    player: playerId
+
+                });
+
+            });
+
+
+    </script>
+
 </body>
 </html>

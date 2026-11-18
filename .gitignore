@@ -3,6 +3,7 @@
 __pycache__/
 *.pyc
 .env
+env
 
 # Editors / OS
 # I'm using VS Code, so I want to ignore the settings folder
