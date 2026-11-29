@@ -1,14 +1,16 @@
-# Start with Python 3.12
 FROM python:3.12
 
-# Copy the dependency list first
+WORKDIR /app
+
+# Copy requirements
 COPY backend/requirements.txt .
 
-# Install Python dependencies
-RUN pip install -r requirements.txt
+# Install dependencies
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy all other files
-COPY . .
+# Copy backend and frontend
+COPY backend/ ./backend/
+COPY frontend/ ./frontend/
 
-# Run the uvicorn app
-CMD ["uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--app-dir", "backend"]
+# Start Uvicorn
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

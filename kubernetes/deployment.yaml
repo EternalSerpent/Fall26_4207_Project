@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-artist-game
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fake-artist-game
+  template:
+    metadata:
+      labels:
+        app: fake-artist-game
+    spec:
+      containers:
+        - name: fake-artist-game
+          image: fake-artist-game:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
