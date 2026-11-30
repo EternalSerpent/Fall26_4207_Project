@@ -1,502 +1,208 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A Fake Artist Goes to WashU</title>
+  <style>
+    body {
+      margin: 0; min-height: 100vh;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; padding: 12px; box-sizing: border-box;
+      background: #1e1e24; color: #ddd;
+      font-family: system-ui, sans-serif; text-align: center;
+    }
+    .hidden { display: none !important; }
+    input, button { font-size: 1.2rem; padding: 12px 16px; border-radius: 8px; border: none; }
+    input { width: min(80vw, 320px); }
+    button { background: #3498db; color: #fff; cursor: pointer; }
+    #error { color: #e74c3c; min-height: 1.2em; }
+    #players { list-style: none; padding: 0; margin: 0; }
+    #players li { padding: 4px 0; }
+    #players li.offline { opacity: 0.4; }
+    .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
 
-    <title>A Fake Artist Goes to WashU</title>
-
-    <style>
-        body {
-            margin: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 8px;
-            padding: 8px;
-            background: #1e1e24;
-            font-family: system-ui, sans-serif;
-            color: #ddd;
-        }
-
-        #boardContainer {
-            position: relative;
-            width: 100%;
-            max-width: 900px;
-            aspect-ratio: 4 / 3;
-            background: #fff;
-            border-radius: 8px;
-            overflow: hidden;
-        }
-
-        .drawingCanvas {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-        }
-
-        #inputCanvas {
-            touch-action: none;
-            pointer-events: auto;
-            z-index: 1000;
-        }
-
-        #bar {
-            display: flex;
-            gap: 12px;
-            align-items: center;
-            flex-wrap: wrap;
-            justify-content: center;
-        }
-
-        button {
-            padding: 8px 16px;
-            font-size: 1rem;
-            cursor: pointer;
-        }
-
-        #colors {
-            display: flex;
-            gap: 6px;
-            align-items: center;
-        }
-
-        .colorButton {
-            width: 32px;
-            height: 32px;
-            padding: 0;
-            border: 3px solid transparent;
-            border-radius: 50%;
-            cursor: pointer;
-        }
-
-        .colorButton.selected {
-            border-color: white;
-            box-shadow: 0 0 0 2px black;
-        }
-    </style>
+    #gameView { width: 100%; max-width: 900px; }
+    #banner { font-size: 1.3rem; padding: 10px; border-radius: 8px; background: #2c2c34; }
+    #banner.mine { background: #27ae60; color: #fff; font-weight: bold; }
+    #board {
+      display: block; width: 100%; aspect-ratio: 4 / 3;
+      background: #fff; border-radius: 8px; margin-top: 8px;
+      touch-action: none;   /* stops the page scrolling while you draw */
+    }
+  </style>
 </head>
-
 <body>
-
-    <!-- Drawing board -->
-    <div id="boardContainer">
-        <!-- The shared input canvas is always on top -->
-        <canvas
-            id="inputCanvas"
-            class="drawingCanvas"
-            width="1200"
-            height="900">
-        </canvas>
-    </div>
-
-    <!-- Controls -->
-    <div id="bar">
-
-        <div id="colors">
-            <span>Color:</span>
-
-            <button class="colorButton selected"
-                data-color="#e74c3c"
-                style="background: #e74c3c;">
-            </button>
-
-            <button class="colorButton"
-                data-color="#3498db"
-                style="background: #3498db;">
-            </button>
-
-            <button class="colorButton"
-                data-color="#2ecc71"
-                style="background: #2ecc71;">
-            </button>
-
-            <button class="colorButton"
-                data-color="#f1c40f"
-                style="background: #f1c40f;">
-            </button>
-
-            <button class="colorButton"
-                data-color="#9b59b6"
-                style="background: #9b59b6;">
-            </button>
-
-            <button class="colorButton"
-                data-color="#e67e22"
-                style="background: #e67e22;">
-            </button>
-
-            <button class="colorButton"
-                data-color="#000000"
-                style="background: #000000;">
-            </button>
-        </div>
-
-        <button id="clear">Clear My Drawing</button>
-
-        <span id="status">connecting…</span>
-
-    </div>
-
-
-    <script>
-
-        // ------------------------------------------------------------
-        // Player information
-        // ------------------------------------------------------------
-
-        const playerId = Math.random().toString(36).slice(2, 8);
-
-        let color = "#e74c3c";
-
-
-        // ------------------------------------------------------------
-        // Canvas setup
-        // ------------------------------------------------------------
-
-        const boardContainer =
-            document.getElementById("boardContainer");
-
-        const inputCanvas =
-            document.getElementById("inputCanvas");
-
-        const inputCtx = inputCanvas.getContext("2d");
-
-        // Each player gets their own drawing canvas
-        const canvases = {};
-        const contexts = {};
-
-        // Create our own player canvas
-        function createPlayerCanvas(player) {
-
-            if (canvases[player]) {
-                return;
-            }
-
-            const canvas = document.createElement("canvas");
-
-            canvas.className = "drawingCanvas";
-
-            canvas.width = 1200;
-            canvas.height = 900;
-
-            // Drawing canvases cannot intercept input
-            canvas.style.pointerEvents = "none";
-
-            // Insert underneath the shared input canvas
-            boardContainer.insertBefore(canvas, inputCanvas);
-
-            canvases[player] = canvas;
-
-            contexts[player] = canvas.getContext("2d");
-
-            contexts[player].lineCap = "round";
-            contexts[player].lineJoin = "round";
-            contexts[player].lineWidth = 6;
-        }
-
-        // Create our own canvas immediately
-        createPlayerCanvas(playerId);
-
-
-        // ------------------------------------------------------------
-        // WebSocket
-        // ------------------------------------------------------------
-
-        const statusEl =
-            document.getElementById("status");
-
-        let ws;
-
-        function connect() {
-
-            const scheme =
-                location.protocol === "https:" ? "wss" : "ws";
-
-            ws = new WebSocket(
-                `${scheme}://${location.host}/ws`
-            );
-
-            ws.onopen = () => {
-                statusEl.textContent = "connected";
-            };
-
-            ws.onclose = () => {
-
-                statusEl.textContent =
-                    "disconnected, retrying…";
-
-                setTimeout(connect, 1000);
-            };
-
-            ws.onerror = () => {
-                statusEl.textContent = "connection error";
-            };
-
-            ws.onmessage = (e) => {
-
-                try {
-                    handleMessage(JSON.parse(e.data));
-                }
-                catch (error) {
-                    console.error("Invalid server message:", error);
-                }
-
-            };
-        }
-
-        connect();
-
-
-        function send(msg) {
-
-            if (
-                ws &&
-                ws.readyState === WebSocket.OPEN
-            ) {
-                ws.send(JSON.stringify(msg));
-            }
-
-        }
-
-
-        // ------------------------------------------------------------
-        // Drawing incoming messages
-        // ------------------------------------------------------------
-
-        const lastPoint = {};
-
-        function handleMessage(msg) {
-
-            // Server says which pod we're connected to
-            if (msg.type === "hello") {
-                statusEl.textContent = `connected to ${msg.server}`;
-                return;
-            }
-
-            // Clear one player's drawing
-            if (msg.type === "clear") {
-
-                const player = msg.player;
-
-                if (canvases[player]) {
-
-                    const ctx = contexts[player];
-
-                    ctx.clearRect(
-                        0,
-                        0,
-                        canvases[player].width,
-                        canvases[player].height
-                    );
-
-                }
-
-                delete lastPoint[player];
-
-                return;
-            }
-
-
-            // Ignore messages that aren't strokes
-            if (msg.type !== "stroke") {
-                return;
-            }
-
-
-            // Ensure the player has a canvas
-            createPlayerCanvas(msg.player);
-
-            const canvas = canvases[msg.player];
-
-            const ctx = contexts[msg.player];
-
-            const x = msg.x * canvas.width;
-            const y = msg.y * canvas.height;
-
-            ctx.strokeStyle = msg.color;
-
-
-            // Start of a stroke
-            if (msg.phase === "start") {
-
-                lastPoint[msg.player] = { x, y };
-
-                // Draw a small dot for taps
-                ctx.beginPath();
-
-                ctx.moveTo(x, y);
-
-                ctx.lineTo(x + 0.01, y);
-
-                ctx.stroke();
-            }
-
-
-            // Moving
-            else if (
-                msg.phase === "move" &&
-                lastPoint[msg.player]
-            ) {
-
-                const p = lastPoint[msg.player];
-
-                ctx.beginPath();
-
-                ctx.moveTo(p.x, p.y);
-
-                ctx.lineTo(x, y);
-
-                ctx.stroke();
-
-                lastPoint[msg.player] = { x, y };
-            }
-
-
-            // End of stroke
-            else if (msg.phase === "end") {
-
-                delete lastPoint[msg.player];
-
-            }
-        }
-
-
-        // ------------------------------------------------------------
-        // Drawing input
-        // ------------------------------------------------------------
-
-        let drawing = false;
-
-        function normalized(e) {
-
-            const r =
-                inputCanvas.getBoundingClientRect();
-
-            return {
-
-                x: (e.clientX - r.left) / r.width,
-
-                y: (e.clientY - r.top) / r.height
-
-            };
-        }
-
-
-        function sendStroke(phase, e) {
-
-            send({
-
-                type: "stroke",
-
-                player: playerId,
-
-                color: color,
-
-                phase: phase,
-
-                ...normalized(e)
-
-            });
-        }
-
-
-        // Pointer down
-        inputCanvas.addEventListener(
-            "pointerdown",
-            (e) => {
-
-                drawing = true;
-
-                inputCanvas.setPointerCapture(e.pointerId);
-
-                sendStroke("start", e);
-
-            }
-        );
-
-
-        // Pointer move
-        inputCanvas.addEventListener(
-            "pointermove",
-            (e) => {
-
-                if (drawing) {
-                    sendStroke("move", e);
-                }
-
-            }
-        );
-
-
-        // Pointer up / cancel
-        const stop = (e) => {
-
-            if (!drawing) {
-                return;
-            }
-
-            drawing = false;
-
-            sendStroke("end", e);
-
-        };
-
-
-        inputCanvas.addEventListener("pointerup", stop);
-
-        inputCanvas.addEventListener("pointercancel", stop);
-
-
-        // ------------------------------------------------------------
-        // Color selection
-        // ------------------------------------------------------------
-
-        const colorButtons =
-            document.querySelectorAll(".colorButton");
-
-        colorButtons.forEach((button) => {
-
-            button.addEventListener("click", () => {
-
-                // Update selected color
-                color = button.dataset.color;
-
-                // Remove previous selection
-                colorButtons.forEach((b) => {
-                    b.classList.remove("selected");
-                });
-
-                // Highlight selected button
-                button.classList.add("selected");
-
-            });
-
-        });
-
-
-        // ------------------------------------------------------------
-        // Clear ONLY my drawing
-        // ------------------------------------------------------------
-
-        document
-            .getElementById("clear")
-            .addEventListener("click", () => {
-
-                send({
-
-                    type: "clear",
-
-                    player: playerId
-
-                });
-
-            });
-
-
-    </script>
-
+  <h1 id="title">A Fake Artist<br>Goes to WashU</h1>
+
+  <div id="joinView">
+    <input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="off">
+    <br><br>
+    <button id="joinBtn">Join game</button>
+  </div>
+
+  <div id="waitingView" class="hidden">
+    <h2 id="welcome"></h2>
+    <p>Waiting for the game to start…</p>
+    <ul id="players"></ul>
+  </div>
+
+  <div id="gameView" class="hidden">
+    <div id="banner"></div>
+    <small id="turnInfo"></small>
+    <canvas id="board" width="1200" height="900"></canvas>
+  </div>
+
+  <div id="doneView" class="hidden">
+    <h2>Drawing finished!</h2>
+    <p>Voting is coming next. Look at the projector.</p>
+  </div>
+
+  <div id="error"></div>
+  <small id="status">connecting…</small>
+
+  <script src="canvas.js"></script>
+  <script>
+    // sessionStorage survives a refresh but is separate per tab, so each test tab is its own player.
+    let playerId = sessionStorage.getItem("playerId");
+    if (!playerId) {
+      playerId = Math.random().toString(36).slice(2, 10);
+      sessionStorage.setItem("playerId", playerId);
+    }
+
+    const $ = (id) => document.getElementById(id);
+    const board = createBoard($("board"));
+    const views = ["joinView", "waitingView", "gameView", "doneView"];
+
+    let ws;
+    let joined = false;
+    let myTurn = false;      // is it my turn right now?
+    let lineDone = false;    // have I already drawn my one line this turn?
+    let lastTurn = -1;
+    let lastState = null;
+
+    function show(name) {
+      views.forEach((v) => $(v).classList.toggle("hidden", v !== name));
+      $("title").classList.toggle("hidden", name === "gameView");
+    }
+
+    // ---------- WebSocket ----------
+    function connect() {
+      const scheme = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${scheme}://${location.host}/ws`);
+      ws.onopen = () => {
+        $("status").textContent = "connected";
+        const savedName = sessionStorage.getItem("playerName");
+        if (savedName) send({ type: "join", playerId, name: savedName });  // auto-rejoin
+      };
+      ws.onclose = () => {
+        $("status").textContent = "disconnected, retrying…";
+        setTimeout(connect, 1000);
+      };
+      ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
+    }
+
+    function send(msg) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    }
+
+    function handleMessage(msg) {
+      if (msg.type === "joined") {
+        joined = true;
+        sessionStorage.setItem("playerName", msg.name);
+        $("welcome").textContent = `You're in, ${msg.name}!`;
+        $("error").textContent = "";
+      } else if (msg.type === "state") {
+        applyState(msg);
+      } else if (msg.type === "stroke") {
+        board.draw(msg);
+      } else if (msg.type === "error") {
+        $("error").textContent = msg.message;
+      }
+    }
+
+    // ---------- Game state ----------
+    function applyState(s) {
+      if (!joined) return;
+      lastState = s;
+
+      if (s.turn !== lastTurn) {      // a new turn started: my line is available again
+        lineDone = false;
+        lastTurn = s.turn;
+      }
+      const wasMyTurn = myTurn;
+      myTurn = s.phase === "DRAWING" && s.drawer === playerId;
+      if (myTurn && !wasMyTurn && navigator.vibrate) navigator.vibrate(200);
+
+      renderPlayers(s.players);
+      if (s.phase === "LOBBY") show("waitingView");
+      else if (s.phase === "DRAWING") { show("gameView"); updateBanner(); }
+      else show("doneView");
+    }
+
+    function updateBanner() {
+      const s = lastState;
+      const drawer = s.players.find((p) => p.id === s.drawer);
+      const banner = $("banner");
+      banner.classList.toggle("mine", myTurn && !lineDone);
+      if (myTurn && !lineDone) banner.textContent = "Your turn! Draw one line.";
+      else if (myTurn) banner.textContent = "Nice line!";
+      else banner.textContent = drawer ? `${drawer.name} is drawing…` : "";
+      $("turnInfo").textContent = `Turn ${s.turn} of ${s.totalTurns}`;
+    }
+
+    function renderPlayers(players) {
+      const list = $("players");
+      list.textContent = "";
+      for (const p of players) {
+        const li = document.createElement("li");
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        dot.style.background = p.color;
+        li.append(dot, p.name);            // never innerHTML for player-typed text
+        if (!p.connected) li.classList.add("offline");
+        list.appendChild(li);
+      }
+    }
+
+    // ---------- Join ----------
+    function join() {
+      const name = $("nameInput").value.trim();
+      if (name) send({ type: "join", playerId, name });
+    }
+    $("joinBtn").addEventListener("click", join);
+    $("nameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
+
+    // ---------- Drawing input (only works on my turn, one line) ----------
+    const canvas = $("board");
+    let drawing = false;
+
+    function normalized(e) {
+      const r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    }
+    function sendStroke(phase, e) {
+      send({ type: "stroke", phase, ...normalized(e) });   // server adds player + color
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!myTurn || lineDone) return;
+      drawing = true;
+      canvas.setPointerCapture(e.pointerId);
+      sendStroke("start", e);
+    });
+    canvas.addEventListener("pointermove", (e) => { if (drawing) sendStroke("move", e); });
+    const stop = (e) => {
+      if (!drawing) return;
+      drawing = false;
+      lineDone = true;
+      sendStroke("end", e);
+      updateBanner();
+    };
+    canvas.addEventListener("pointerup", stop);
+    canvas.addEventListener("pointercancel", stop);
+
+    connect();
+  </script>
 </body>
 </html>

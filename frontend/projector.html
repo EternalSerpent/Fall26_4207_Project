@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Projector – A Fake Artist Goes to WashU</title>
+  <style>
+    body {
+      margin: 0; min-height: 100vh; padding: 20px; box-sizing: border-box;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      background: #1e1e24; color: #ddd;
+      font-family: system-ui, sans-serif; text-align: center;
+    }
+    .hidden { display: none !important; }
+    h1 { font-size: 2.6rem; margin: 0; }
+    #joinUrl { font-size: 1.6rem; color: #f1c40f; }
+    #lobbyView { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    #lobbyPlayers { list-style: none; padding: 0; margin: 0; font-size: 2rem; }
+    #lobbyPlayers li { padding: 6px 0; }
+    li.offline { opacity: 0.35; }
+    .dot { display: inline-block; width: 16px; height: 16px; border-radius: 50%; margin-right: 10px; }
+    #startBtn { font-size: 1.6rem; padding: 14px 32px; border: none; border-radius: 10px;
+                background: #27ae60; color: #fff; cursor: pointer; }
+    #startBtn:disabled { background: #555; cursor: not-allowed; }
+    #hint { min-height: 1.2em; }
+
+    #gameView { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+    #headline { font-size: 2rem; }
+    #board {
+      display: block; background: #fff; border-radius: 8px;
+      aspect-ratio: 4 / 3; width: min(95vw, calc(70vh * 4 / 3));
+    }
+    #legend { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: center; font-size: 1.3rem; }
+    #legend .chip { padding: 4px 12px; border-radius: 999px; background: #2c2c34; }
+    #legend .chip.active { background: #444; outline: 3px solid #f1c40f; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>A Fake Artist Goes to WashU</h1>
+
+  <div id="lobbyView">
+    <div>Join on your phone:</div>
+    <div id="joinUrl"></div>
+    <h2 id="count">Players (0)</h2>
+    <ul id="lobbyPlayers"></ul>
+    <button id="startBtn" disabled>Start game</button>
+    <div id="hint"></div>
+  </div>
+
+  <div id="gameView" class="hidden">
+    <div id="headline"></div>
+    <canvas id="board" width="1200" height="900"></canvas>
+    <div id="legend"></div>
+  </div>
+
+  <small id="status">connecting…</small>
+
+  <script src="canvas.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const board = createBoard($("board"));
+    $("joinUrl").textContent = location.origin;
+
+    let ws;
+    function connect() {
+      const scheme = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${scheme}://${location.host}/ws`);
+      ws.onopen = () => {
+        $("status").textContent = "connected";
+        ws.send(JSON.stringify({ type: "watch" }));
+      };
+      ws.onclose = () => {
+        $("status").textContent = "disconnected, retrying…";
+        setTimeout(connect, 1000);
+      };
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === "state") render(msg);
+        else if (msg.type === "stroke") board.draw(msg);
+      };
+    }
+
+    function playerItem(p, tag) {
+      const el = document.createElement(tag);
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = p.color;
+      el.append(dot, p.name);               // never innerHTML for player-typed text
+      if (!p.connected) el.classList.add("offline");
+      return el;
+    }
+
+    function render(s) {
+      const inLobby = s.phase === "LOBBY";
+      $("lobbyView").classList.toggle("hidden", !inLobby);
+      $("gameView").classList.toggle("hidden", inLobby);
+
+      if (inLobby) {
+        $("count").textContent = `Players (${s.players.length})`;
+        const list = $("lobbyPlayers");
+        list.textContent = "";
+        s.players.forEach((p) => list.appendChild(playerItem(p, "li")));
+
+        const online = s.players.filter((p) => p.connected).length;
+        const ready = online >= s.minPlayers;
+        $("startBtn").disabled = !ready;
+        $("hint").textContent = ready ? "" : `Need at least ${s.minPlayers} players to start`;
+        return;
+      }
+
+      const drawer = s.players.find((p) => p.id === s.drawer);
+      $("headline").textContent = s.phase === "DRAWING"
+        ? `Turn ${s.turn} of ${s.totalTurns}: ${drawer ? drawer.name : "…"} is drawing`
+        : "Drawing finished! Voting is next.";
+
+      const legend = $("legend");
+      legend.textContent = "";
+      s.players.forEach((p) => {
+        const chip = playerItem(p, "span");
+        chip.classList.add("chip");
+        if (p.id === s.drawer) chip.classList.add("active");
+        legend.appendChild(chip);
+      });
+    }
+
+    $("startBtn").addEventListener("click", () => {
+      ws.send(JSON.stringify({ type: "start" }));
+    });
+
+    connect();
+  </script>
+</body>
+</html>
