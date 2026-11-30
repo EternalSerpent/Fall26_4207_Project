@@ -270,6 +270,12 @@
 
         function handleMessage(msg) {
 
+            // Server says which pod we're connected to
+            if (msg.type === "hello") {
+                statusEl.textContent = `connected to ${msg.server}`;
+                return;
+            }
+
             // Clear one player's drawing
             if (msg.type === "clear") {
 

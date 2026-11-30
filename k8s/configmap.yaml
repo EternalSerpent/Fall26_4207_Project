@@ -1,0 +1,10 @@
+# got inspiration from: https://kubernetes.io/docs/concepts/configuration/configmap/
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fake-artist-config
+data:
+  KAFKA_BOOTSTRAP: "kafka:9092"
+  KAFKA_TOPIC: "strokes"
+  USE_KAFKA: "1"

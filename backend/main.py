@@ -138,6 +138,9 @@ async def health():
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     clients.add(ws)
+    # Tell this client which server (pod) it landed on. Sent directly,
+    # not through Kafka, because it's only for this one client.
+    await ws.send_text(json.dumps({"type": "hello", "server": INSTANCE_ID}))
     try:
         while True:
             text = await ws.receive_text()

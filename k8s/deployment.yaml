@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: fake-artist-game
 spec:
-  replicas: 1
+  replicas: 2 # more than 1, so strokes must cross pods through Kafka
   selector:
     matchLabels:
       app: fake-artist-game
@@ -18,6 +18,14 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: fake-artist-config 
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
           resources:
             requests:
               memory: "256Mi"
