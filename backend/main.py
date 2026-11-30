@@ -10,6 +10,8 @@ from aiokafka.errors import KafkaConnectionError
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
+from game import Game  # NEW
+
 # Can set USE_KAFKA=0 to skip Kafka and broadcast directly (useful for local development)
 USE_KAFKA = os.getenv("USE_KAFKA", "1") == "1"
 
@@ -24,6 +26,8 @@ INSTANCE_ID = os.getenv("HOSTNAME") or uuid.uuid4().hex[:8]
 
 # All currently connected clients (phones, projector, browser tabs)
 clients: set[WebSocket] = set()
+
+game = Game()  # NEW
 
 producer: AIOKafkaProducer | None = None
 
@@ -145,16 +149,26 @@ async def ws_endpoint(ws: WebSocket):
         while True:
             text = await ws.receive_text()
             try:
-                json.loads(text)  # ignore anything that isn't valid JSON
+                msg = json.loads(text)  # CHANGED: keep the parsed message
             except json.JSONDecodeError:
                 continue
-            await publish(text)
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("type") == "stroke":
+                stroke = game.check_stroke(ws, msg)
+                if stroke is None:
+                    continue                          # not your turn / invalid: ignore
+                await publish(json.dumps(stroke))     # server-stamped stroke goes via Kafka
+                await game.after_stroke(stroke)
+            else:
+                await game.handle(ws, msg)
     except WebSocketDisconnect:
         pass
     finally:
         # Runs on ANY exit (including a Kafka error), so dead
         # connections never pile up in the clients set.
         clients.discard(ws)
+        await game.disconnect(ws)  # CHANGED
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
