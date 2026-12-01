@@ -29,5 +29,11 @@ function createBoard(canvas) {
         delete last[msg.player];
       }
     },
+
+    // Wipe the whole board (used when a new game starts)
+    clear() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const k in last) delete last[k];
+    },
   };
 }

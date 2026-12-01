@@ -34,6 +34,9 @@
     #legend { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: center; font-size: 1.3rem; }
     #legend .chip { padding: 4px 12px; border-radius: 999px; background: #2c2c34; }
     #legend .chip.active { background: #444; outline: 3px solid #f1c40f; font-weight: bold; }
+    #subline { font-size: 1.4rem; color: #f1c40f; min-height: 1.4em; }
+    .ctrl { font-size: 1.3rem; padding: 10px 26px; border: none; border-radius: 10px;
+            background: #27ae60; color: #fff; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -51,8 +54,11 @@
 
   <div id="gameView" class="hidden">
     <div id="headline"></div>
+    <div id="subline"></div>
     <canvas id="board" width="1200" height="900"></canvas>
     <div id="legend"></div>
+    <button id="revealBtn" class="ctrl hidden">Reveal now</button>
+    <button id="againBtn" class="ctrl hidden">Play again</button>
   </div>
 
   <small id="status">connecting…</small>
@@ -62,6 +68,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const board = createBoard($("board"));
+    let gameId = null;   // changes every game; used to clear the board
     $("joinUrl").textContent = location.origin;
 
     // QR code of this site's address. Open the projector through the
@@ -103,6 +110,10 @@
     }
 
     function render(s) {
+      if (s.gameId !== gameId) {   // new game (or back to lobby): wipe the old drawing
+        gameId = s.gameId;
+        board.clear();
+      }
       const inLobby = s.phase === "LOBBY";
       $("lobbyView").classList.toggle("hidden", !inLobby);
       $("gameView").classList.toggle("hidden", inLobby);
@@ -120,10 +131,28 @@
         return;
       }
 
-      const drawer = s.players.find((p) => p.id === s.drawer);
-      $("headline").textContent = s.phase === "DRAWING"
-        ? `Turn ${s.turn} of ${s.totalTurns}: ${drawer ? drawer.name : "…"} is drawing`
-        : "Drawing finished! Voting is next.";
+      const nameOf = (id) => {
+        const p = s.players.find((x) => x.id === id);
+        return p ? p.name : "…";
+      };
+
+      if (s.phase === "DRAWING") {
+        $("headline").textContent =
+          `Turn ${s.turn} of ${s.totalTurns}: ${nameOf(s.drawer)} is drawing`;
+        $("subline").textContent = `Category: ${s.category}`;
+      } else if (s.phase === "VOTING") {
+        $("headline").textContent = "Who is the Impostor? Vote on your phone!";
+        $("subline").textContent = `${s.voted.length} of ${s.votersNeeded} voted`;
+      } else if (s.phase === "REVEAL" && s.result) {
+        const r = s.result;
+        $("headline").textContent = r.caught
+          ? `Caught! ${nameOf(r.impostor)} was the Impostor. Artists win!`
+          : `${nameOf(r.impostor)} was the Impostor and got away with it!`;
+        $("subline").textContent = `The word was "${r.word}" (${r.category})`;
+      }
+
+      $("revealBtn").classList.toggle("hidden", s.phase !== "VOTING");
+      $("againBtn").classList.toggle("hidden", s.phase !== "REVEAL");
 
       const legend = $("legend");
       legend.textContent = "";
@@ -131,12 +160,24 @@
         const chip = playerItem(p, "span");
         chip.classList.add("chip");
         if (p.id === s.drawer) chip.classList.add("active");
+        if (s.phase === "VOTING" && s.voted.includes(p.id)) chip.append(" (voted)");
+        if (s.phase === "REVEAL" && s.result) {
+          const n = s.result.votes[p.id] || 0;
+          chip.append(` : ${n} vote${n === 1 ? "" : "s"}`);
+          if (p.id === s.result.impostor) chip.classList.add("active");
+        }
         legend.appendChild(chip);
       });
     }
 
     $("startBtn").addEventListener("click", () => {
       ws.send(JSON.stringify({ type: "start" }));
+    });
+    $("revealBtn").addEventListener("click", () => {
+      ws.send(JSON.stringify({ type: "reveal" }));   // end voting early
+    });
+    $("againBtn").addEventListener("click", () => {
+      ws.send(JSON.stringify({ type: "play_again" }));
     });
 
     connect();

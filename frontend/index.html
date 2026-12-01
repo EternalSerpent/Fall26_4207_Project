@@ -22,6 +22,12 @@
     #players li.offline { opacity: 0.4; }
     .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
 
+    /* Secret role box: only this phone ever sees it */
+    #roleBox { width: min(92vw, 900px); box-sizing: border-box;
+               padding: 10px; border-radius: 8px; font-size: 1.1rem; }
+    #roleBox.artist { background: #1f6f43; color: #fff; }
+    #roleBox.impostor { background: #a93226; color: #fff; }
+
     #gameView { width: 100%; max-width: 900px; }
     #banner { font-size: 1.3rem; padding: 10px; border-radius: 8px; background: #2c2c34; }
     #banner.mine { background: #27ae60; color: #fff; font-weight: bold; }
@@ -30,10 +36,16 @@
       background: #fff; border-radius: 8px; margin-top: 8px;
       touch-action: none;   /* stops the page scrolling while you draw */
     }
+
+    #voteButtons { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+    .voteBtn { width: min(80vw, 320px); background: #2c2c34; text-align: left; }
+    .voteBtn.chosen { background: #3498db; font-weight: bold; }
   </style>
 </head>
 <body>
   <h1 id="title">A Fake Artist<br>Goes to WashU</h1>
+
+  <div id="roleBox" class="hidden"></div>
 
   <div id="joinView">
     <input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="off">
@@ -53,9 +65,16 @@
     <canvas id="board" width="1200" height="900"></canvas>
   </div>
 
-  <div id="doneView" class="hidden">
-    <h2>Drawing finished!</h2>
-    <p>Voting is coming next. Look at the projector.</p>
+  <div id="voteView" class="hidden">
+    <h2>Who is the Impostor?</h2>
+    <div id="voteButtons"></div>
+    <p id="voteStatus"></p>
+  </div>
+
+  <div id="revealView" class="hidden">
+    <h2 id="revealHeadline"></h2>
+    <p id="revealDetail"></p>
+    <p>Waiting for the next game…</p>
   </div>
 
   <div id="error"></div>
@@ -72,7 +91,7 @@
 
     const $ = (id) => document.getElementById(id);
     const board = createBoard($("board"));
-    const views = ["joinView", "waitingView", "gameView", "doneView"];
+    const views = ["joinView", "waitingView", "gameView", "voteView", "revealView"];
 
     let ws;
     let joined = false;
@@ -80,6 +99,9 @@
     let lineDone = false;    // have I already drawn my one line this turn?
     let lastTurn = -1;
     let lastState = null;
+    let gameId = null;       // changes every game; used to clear the board
+    let myRole = null;       // {role, category, word?} sent privately by the server
+    let myVote = null;
 
     function show(name) {
       views.forEach((v) => $(v).classList.toggle("hidden", v !== name));
@@ -107,11 +129,16 @@
     }
 
     function handleMessage(msg) {
-      if (msg.type === "joined") {
+      if (msg.type === "hello") {
+        $("status").textContent = `connected to ${msg.server}`;
+      } else if (msg.type === "joined") {
         joined = true;
         sessionStorage.setItem("playerName", msg.name);
         $("welcome").textContent = `You're in, ${msg.name}!`;
         $("error").textContent = "";
+      } else if (msg.type === "role") {
+        myRole = msg;
+        renderRole();
       } else if (msg.type === "state") {
         applyState(msg);
       } else if (msg.type === "stroke") {
@@ -126,6 +153,14 @@
       if (!joined) return;
       lastState = s;
 
+      if (s.gameId !== gameId) {      // a new game (or back to the lobby)
+        gameId = s.gameId;
+        board.clear();
+        lastTurn = -1;
+        myVote = null;
+        if (!gameId) myRole = null;   // lobby: forget last game's role
+      }
+
       if (s.turn !== lastTurn) {      // a new turn started: my line is available again
         lineDone = false;
         lastTurn = s.turn;
@@ -135,9 +170,23 @@
       if (myTurn && !wasMyTurn && navigator.vibrate) navigator.vibrate(200);
 
       renderPlayers(s.players);
+      renderRole();
       if (s.phase === "LOBBY") show("waitingView");
       else if (s.phase === "DRAWING") { show("gameView"); updateBanner(); }
-      else show("doneView");
+      else if (s.phase === "VOTING") { show("voteView"); renderVote(); }
+      else if (s.phase === "REVEAL") { show("revealView"); renderReveal(); }
+    }
+
+    function renderRole() {
+      const box = $("roleBox");
+      const inGame = lastState && lastState.phase !== "LOBBY";
+      box.classList.toggle("hidden", !(myRole && inGame));
+      if (!myRole) return;
+      box.className = myRole.role;                 // "artist" or "impostor" colors
+      if (!inGame) box.classList.add("hidden");
+      box.textContent = myRole.role === "impostor"
+        ? `You are the IMPOSTOR. Category: ${myRole.category}. Fake it!`
+        : `You are an ARTIST. Category: ${myRole.category}. Word: ${myRole.word}`;
     }
 
     function updateBanner() {
@@ -163,6 +212,41 @@
         if (!p.connected) li.classList.add("offline");
         list.appendChild(li);
       }
+    }
+
+    // ---------- Voting ----------
+    function renderVote() {
+      const s = lastState;
+      const box = $("voteButtons");
+      box.textContent = "";
+      for (const p of s.players) {
+        if (p.id === playerId) continue;     // can't vote for yourself
+        const btn = document.createElement("button");
+        btn.className = "voteBtn" + (p.id === myVote ? " chosen" : "");
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        dot.style.background = p.color;
+        btn.append(dot, p.name);
+        btn.addEventListener("click", () => {
+          myVote = p.id;                     // tapping another name changes your vote
+          send({ type: "vote", target: p.id });
+          renderVote();
+        });
+        box.appendChild(btn);
+      }
+      const mine = s.voted.includes(playerId) ? " Your vote is in." : "";
+      $("voteStatus").textContent = `${s.voted.length} of ${s.votersNeeded} voted.${mine}`;
+    }
+
+    function renderReveal() {
+      const r = lastState.result;
+      if (!r) return;
+      const imp = lastState.players.find((p) => p.id === r.impostor);
+      const impName = imp ? imp.name : "someone";
+      $("revealHeadline").textContent = r.caught ? "The Artists win!" : "The Impostor wins!";
+      let detail = `The Impostor was ${impName}. The word was "${r.word}".`;
+      if (r.impostor === playerId) detail += " (That was you.)";
+      $("revealDetail").textContent = detail;
     }
 
     // ---------- Join ----------
