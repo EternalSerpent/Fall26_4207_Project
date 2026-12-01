@@ -48,8 +48,10 @@ services:
       - --replication-factor
       - "1"
 
+  # web1 builds the image once; web2 reuses it instead of building again.
   web1:
     build: .
+    image: fake-artist-game:latest
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
       USE_KAFKA: ${USE_KAFKA:-1}
@@ -60,13 +62,13 @@ services:
         condition: service_completed_successfully
 
   web2:
-    build: .
     image: fake-artist-game:latest
+    pull_policy: never
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
       USE_KAFKA: ${USE_KAFKA:-1}
     ports:
-      - "8000:8000"
+      - "8001:8000"
     depends_on:
       kafka-init:
         condition: service_completed_successfully

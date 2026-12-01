@@ -14,6 +14,7 @@
     .hidden { display: none !important; }
     h1 { font-size: 2.6rem; margin: 0; }
     #joinUrl { font-size: 1.6rem; color: #f1c40f; }
+    #qr { background: #fff; padding: 14px; border-radius: 10px; }
     #lobbyView { display: flex; flex-direction: column; align-items: center; gap: 12px; }
     #lobbyPlayers { list-style: none; padding: 0; margin: 0; font-size: 2rem; }
     #lobbyPlayers li { padding: 6px 0; }
@@ -39,7 +40,8 @@
   <h1>A Fake Artist Goes to WashU</h1>
 
   <div id="lobbyView">
-    <div>Join on your phone:</div>
+    <div>Scan to join on your phone:</div>
+    <div id="qr"></div>
     <div id="joinUrl"></div>
     <h2 id="count">Players (0)</h2>
     <ul id="lobbyPlayers"></ul>
@@ -55,11 +57,20 @@
 
   <small id="status">connecting…</small>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="canvas.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const board = createBoard($("board"));
     $("joinUrl").textContent = location.origin;
+
+    // QR code of this site's address. Open the projector through the
+    // tunnel URL, not 127.0.0.1, or the QR points somewhere phones can't reach.
+    if (typeof QRCode !== "undefined") {
+      new QRCode($("qr"), { text: location.origin + "/", width: 260, height: 260 });
+    } else {
+      $("qr").textContent = "QR library failed to load";
+    }
 
     let ws;
     function connect() {
@@ -75,7 +86,8 @@
       };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
-        if (msg.type === "state") render(msg);
+        if (msg.type === "hello") $("status").textContent = `connected to ${msg.server}`;
+        else if (msg.type === "state") render(msg);
         else if (msg.type === "stroke") board.draw(msg);
       };
     }

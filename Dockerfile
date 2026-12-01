@@ -2,6 +2,8 @@ FROM python:3.12
 
 WORKDIR /app
 
+ENV PYTHONPATH=/app/backend
+
 # Copy requirements
 COPY backend/requirements.txt .
 
