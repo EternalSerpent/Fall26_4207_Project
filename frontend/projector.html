@@ -35,6 +35,18 @@
     #legend .chip { padding: 4px 12px; border-radius: 999px; background: #2c2c34; }
     #legend .chip.active { background: #444; outline: 3px solid #f1c40f; font-weight: bold; }
     #subline { font-size: 1.4rem; color: #f1c40f; min-height: 1.4em; }
+
+    #historyBox { margin-top: 18px; width: min(95vw, 700px); }
+    #historyBox h2 { margin: 6px 0; }
+    #historyList { display: flex; flex-direction: column; gap: 8px; }
+    .histBtn { font-size: 1.1rem; padding: 10px 14px; border: none; border-radius: 8px;
+               background: #2c2c34; color: #ddd; cursor: pointer; text-align: left; }
+    .histBtn:hover { background: #3a3a44; }
+    #replayView { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+    #replayBoard {
+      display: block; background: #fff; border-radius: 8px;
+      aspect-ratio: 4 / 3; width: min(95vw, calc(65vh * 4 / 3));
+    }
     .ctrl { font-size: 1.3rem; padding: 10px 26px; border: none; border-radius: 10px;
             background: #27ae60; color: #fff; cursor: pointer; }
   </style>
@@ -50,6 +62,18 @@
     <ul id="lobbyPlayers"></ul>
     <button id="startBtn" disabled>Start game</button>
     <div id="hint"></div>
+
+    <div id="historyBox">
+      <h2>Past games <small>(saved in Kafka)</small></h2>
+      <div id="historyList">Loading…</div>
+    </div>
+  </div>
+
+  <div id="replayView" class="hidden">
+    <div id="headline2" style="font-size: 2rem;"></div>
+    <div id="replayInfo" style="color: #f1c40f;"></div>
+    <canvas id="replayBoard" width="1200" height="900"></canvas>
+    <button id="closeReplay" class="ctrl">Back to lobby</button>
   </div>
 
   <div id="gameView" class="hidden">
@@ -69,6 +93,10 @@
     const $ = (id) => document.getElementById(id);
     const board = createBoard($("board"));
     let gameId = null;   // changes every game; used to clear the board
+    const replayBoard = createBoard($("replayBoard"));
+    let replayOpen = false;
+    let replayRun = 0;    // bumps each replay, so closing stops the old one
+    let lastPhase = null;
     $("joinUrl").textContent = location.origin;
 
     // QR code of this site's address. Open the projector through the
@@ -86,6 +114,7 @@
       ws.onopen = () => {
         $("status").textContent = "connected";
         ws.send(JSON.stringify({ type: "watch" }));
+        ws.send(JSON.stringify({ type: "history" }));
       };
       ws.onclose = () => {
         $("status").textContent = "disconnected, retrying…";
@@ -95,6 +124,8 @@
         const msg = JSON.parse(e.data);
         if (msg.type === "hello") $("status").textContent = `connected to ${msg.server}`;
         else if (msg.type === "state") render(msg);
+        else if (msg.type === "history") renderHistory(msg);
+        else if (msg.type === "replay") playReplay(msg);
         else if (msg.type === "stroke") board.draw(msg);
       };
     }
@@ -115,7 +146,12 @@
         board.clear();
       }
       const inLobby = s.phase === "LOBBY";
-      $("lobbyView").classList.toggle("hidden", !inLobby);
+      if (inLobby && lastPhase && lastPhase !== "LOBBY") {
+        ws.send(JSON.stringify({ type: "history" }));   // a game just finished
+      }
+      lastPhase = s.phase;
+      if (!inLobby && replayOpen) closeReplay();
+      $("lobbyView").classList.toggle("hidden", !inLobby || replayOpen);
       $("gameView").classList.toggle("hidden", inLobby);
 
       if (inLobby) {
@@ -179,6 +215,67 @@
     $("againBtn").addEventListener("click", () => {
       ws.send(JSON.stringify({ type: "play_again" }));
     });
+
+    // History (read back from Kafka)
+    function renderHistory(msg) {
+      const list = $("historyList");
+      list.textContent = "";
+      if (msg.kafka === false) { list.textContent = "History needs Kafka (USE_KAFKA=1)."; return; }
+      if (msg.error) { list.textContent = msg.error; return; }
+      if (!msg.games.length) { list.textContent = "No finished games yet."; return; }
+      for (const g of msg.games) {
+        const btn = document.createElement("button");
+        btn.className = "histBtn";
+        const when = new Date(g.endedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        const outcome = g.caught ? "caught" : "got away";
+        btn.textContent = `${when}: "${g.word}" (${g.category}). ` +
+                          `Impostor ${g.impostor} ${outcome}. ${g.players.length} players`;
+        btn.addEventListener("click", () => {
+          replayOpen = true;
+          replayRun++;
+          replayBoard.clear();
+          $("lobbyView").classList.add("hidden");
+          $("replayView").classList.remove("hidden");
+          $("headline2").textContent = `Replay: "${g.word}" (${g.category})`;
+          $("replayInfo").textContent = "Reading strokes from Kafka…";
+          ws.send(JSON.stringify({ type: "replay", gameId: g.gameId }));
+        });
+        list.appendChild(btn);
+      }
+    }
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function playReplay(msg) {
+      if (!replayOpen) return;
+      const run = ++replayRun;
+      const strokes = msg.strokes || [];
+      if (msg.error) { $("replayInfo").textContent = msg.error; return; }
+      if (!strokes.length) {
+        $("replayInfo").textContent = "No strokes found (Kafka may have restarted since this game).";
+        return;
+      }
+      $("replayInfo").textContent =
+        `${strokes.length} strokes read back from Kafka topic "strokes". Replaying at 2x speed…`;
+      replayBoard.clear();
+      for (let i = 0; i < strokes.length; i++) {
+        if (run !== replayRun) return;               // closed or restarted
+        if (i > 0) {
+          const gap = Math.min(strokes[i].t - strokes[i - 1].t, 600);  // skip long pauses
+          if (gap > 0) await sleep(gap / 2);
+        }
+        replayBoard.draw(strokes[i]);
+      }
+      $("replayInfo").textContent = `Replay finished: ${strokes.length} strokes from Kafka.`;
+    }
+
+    function closeReplay() {
+      replayOpen = false;
+      replayRun++;
+      $("replayView").classList.add("hidden");
+      if (lastPhase === "LOBBY") $("lobbyView").classList.remove("hidden");
+    }
+    $("closeReplay").addEventListener("click", closeReplay);
 
     connect();
   </script>

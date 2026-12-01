@@ -300,8 +300,9 @@
             }
 
 
-            // Ignore messages that aren't strokes
-            if (msg.type !== "stroke") {
+            // Ignore everything except free-draw strokes ("doodle").
+            // Game strokes are "stroke" and belong to the game pages
+            if (msg.type !== "doodle") {
                 return;
             }
 
@@ -389,7 +390,9 @@
 
             send({
 
-                type: "stroke",
+                // "doodle", not "stroke": free drawing that skips the
+                // game's turn rules (see main.py)
+                type: "doodle",
 
                 player: playerId,
 

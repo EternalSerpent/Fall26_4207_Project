@@ -1,6 +1,7 @@
 import json
 import math
 import random
+import time
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ ROUNDS = 2             # each player draws one line per round
 COLORS = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f",
           "#9b59b6", "#e67e22", "#1abc9c", "#fd79a8"]
 
-# (category, word). Everyone sees the category; only Artists see the word
+# (category, word). Everyone sees the category; only Artists see the word.
 WORDS = [
     ("WashU", "Brookings Hall"),
     ("WashU", "Bear"),
@@ -47,6 +48,8 @@ class Game:
     def __init__(self) -> None:
         self.players: dict[str, Player] = {}
         self.projectors: set[WebSocket] = set()
+        # main.py sets this to a function that saves finished games to Kafka
+        self.on_game_over = None
         self._reset_round()
 
     def _reset_round(self) -> None:
@@ -263,6 +266,24 @@ class Game:
         }
         self.phase = "REVEAL"
         await self.broadcast_state()
+
+        # Save a summary of this game for the history list. Names are copied
+        # in because players can leave before anyone looks at the history
+        if self.on_game_over:
+            summary = {
+                "gameId": self.game_id,
+                "category": self.category,
+                "word": self.word,
+                "impostor": self.players[self.impostor_id].name,
+                "caught": caught,
+                "players": [{"id": p.id, "name": p.name, "color": p.color}
+                            for p in self.players.values()],
+                "endedAt": int(time.time() * 1000),
+            }
+            try:
+                await self.on_game_over(summary)
+            except Exception as e:     # history failing must never break the game
+                print(f"[history] could not save game {self.game_id}: {e}")
 
     async def _play_again(self) -> None:
         if self.phase != "REVEAL":
